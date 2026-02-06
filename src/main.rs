@@ -1,5 +1,4 @@
 use std::fmt;
-use std::marker::PhantomData;
 
 type Index = u16;
 
@@ -29,28 +28,41 @@ fn is_header_for(col_idx: &Index, m: &Matrix) -> bool {
     true
 }
 
-// macro_rules! foreachlink {
-// ($m:expr; Right; $varname:ident = $start:expr; $varname2:ident != $stop:expr; $blk: block) => {
-// let mut $varname : Index = $start;
-// loop {
-// $blk;
-// $varname = $m.nodes[usize::from($varname)].Right;
-// if !($varname2 != $stop) {
-// break;
-// }
-// };
-// };
-// ($m:expr; Down; $varname:ident = $start:expr; $varname2:ident != $stop:expr; $blk: block) => {
-// let mut $varname : Index = $start;
-// loop {
-// $blk;
-// $varname = $m.nodes[usize::from($varname)].Down;
-// if !($varname2 != $stop) {
-// break;
-// }
-// };
-// }
-// }
+macro_rules! foreachlink {
+    (@ $m:expr; Skip $field:ident; $varname:ident = $start:expr; $blk: block) => {
+        let mut $varname: Index = $start;
+        loop {
+            $varname = $m.nodes[usize::from($varname)].$field;
+            if $varname == $start {
+                break;
+            }
+            $blk;
+        };
+    };
+    (@ $m:expr; All $field:ident; $varname:ident = $start:expr; $blk: block) => {
+        let mut $varname: Index = $start;
+        loop {
+            $blk;
+            $varname = $m.nodes[usize::from($varname)].$field;
+            if $varname == $start {
+                break;
+            }
+        };
+    };
+
+    ($m:expr; $mode:ident Up; $varname:ident = $start:expr; $blk: block) => {
+        foreachlink!(@ $m; $mode up; $varname = $start; $blk)
+    };
+    ($m:expr; $mode:ident Down; $varname:ident = $start:expr; $blk: block) => {
+        foreachlink!(@ $m; $mode down; $varname = $start; $blk)
+    };
+    ($m:expr; $mode:ident Left; $varname:ident = $start:expr; $blk: block) => {
+        foreachlink!(@ $m; $mode left; $varname = $start; $blk)
+    };
+    ($m:expr; $mode:ident Right; $varname:ident = $start:expr; $blk: block) => {
+        foreachlink!(@ $m; $mode right; $varname = $start; $blk)
+    };
+}
 
 enum MatrixIterationDirection {
     Up,
@@ -60,12 +72,11 @@ enum MatrixIterationDirection {
 }
 
 struct MatrixIterator<'a> {
-    matrix: *const Matrix,
+    matrix: &'a Matrix,
     current_idx: Index,
     end_idx: Index,
     finished: bool,
     direction: MatrixIterationDirection,
-    _marker: PhantomData<&'a Matrix>,
 }
 
 impl Iterator for MatrixIterator<'_> {
@@ -77,8 +88,7 @@ impl Iterator for MatrixIterator<'_> {
         }
 
         let idx = self.current_idx;
-        let ref matrix = unsafe { &*self.matrix };
-        let ref node = matrix.nodes[self.current_idx as usize];
+        let ref node = self.matrix.nodes[self.current_idx as usize];
         self.current_idx = match &self.direction {
             MatrixIterationDirection::Up => node.up,
             MatrixIterationDirection::Down => node.down,
@@ -107,20 +117,20 @@ impl Matrix {
         }
     }
 
-    pub fn up_from<'a, 'b>(&'a self, start_idx: Index) -> MatrixIterator<'b> {
-        MatrixIterator { matrix: self, current_idx: start_idx, end_idx: start_idx, finished: false, direction: MatrixIterationDirection::Up, _marker: PhantomData }
+    pub fn up_from(&self, start_idx: Index) -> MatrixIterator {
+        MatrixIterator { matrix: &self, current_idx: start_idx, end_idx: start_idx, finished: false, direction: MatrixIterationDirection::Up }
     }
 
-    pub fn down_from<'a, 'b>(&'a self, start_idx: Index) -> MatrixIterator<'b> {
-        MatrixIterator { matrix: self, current_idx: start_idx, end_idx: start_idx, finished: false, direction: MatrixIterationDirection::Down, _marker: PhantomData }
+    pub fn down_from(&self, start_idx: Index) -> MatrixIterator {
+        MatrixIterator { matrix: &self, current_idx: start_idx, end_idx: start_idx, finished: false, direction: MatrixIterationDirection::Down }
     }
 
-    pub fn left_from<'a, 'b>(&'a self, start_idx: Index) -> MatrixIterator<'b> {
-        MatrixIterator { matrix: self, current_idx: start_idx, end_idx: start_idx, finished: false, direction: MatrixIterationDirection::Left, _marker: PhantomData }
+    pub fn left_from(&self, start_idx: Index) -> MatrixIterator {
+        MatrixIterator { matrix: &self, current_idx: start_idx, end_idx: start_idx, finished: false, direction: MatrixIterationDirection::Left }
     }
 
-    pub fn right_from<'a, 'b>(&'a self, start_idx: Index) -> MatrixIterator<'b> {
-        MatrixIterator { matrix: self, current_idx: start_idx, end_idx: start_idx, finished: false, direction: MatrixIterationDirection::Right, _marker: PhantomData }
+    pub fn right_from(&self, start_idx: Index) -> MatrixIterator {
+        MatrixIterator { matrix: &self, current_idx: start_idx, end_idx: start_idx, finished: false, direction: MatrixIterationDirection::Right }
     }
 
     fn insert_before(&mut self, idx: Index, before_idx: Index) {
@@ -272,31 +282,24 @@ fn choose_column(m: &Matrix) -> Option<Index> {
 fn cover_column(m: &mut Matrix, col_idx: Index) -> () {
     assert!(is_header_for(&col_idx, m));
     m.remove_horizontally(col_idx);
-    for row_idx in m.down_from(col_idx) {
-        if row_idx == col_idx { continue; }
-
-        for idx in m.right_from(row_idx) {
-            if idx == row_idx { continue; }
+    foreachlink!(m; Skip Down; row_idx = col_idx; {
+        foreachlink!(m; Skip Right; idx = row_idx; {
             m.remove_vertically(idx);
             m.headers[m.nodes[idx as usize].column as usize].size -= 1;
-        }
-    }
+        });
+    });
 }
 
 fn uncover_column(m: &mut Matrix, col_idx: Index) -> () {
     assert!(is_header_for(&col_idx, m));
-    for row_idx in m.up_from(col_idx) {
-        if row_idx == col_idx { continue; }
-
-        for idx in m.left_from(row_idx) {
-            if idx == row_idx { continue; }
+    foreachlink!(m; Skip Up; row_idx = col_idx; {
+        foreachlink!(m; Skip Left; idx = row_idx; {
             m.restore_vertically(idx);
             m.headers[m.nodes[idx as usize].column as usize].size += 1;
-        }
-    }
+        });
+    });
     m.restore_horizontally(col_idx);
 }
-
 
 fn search(m: &mut Matrix, solution: &mut Vec<Index>) -> () {
     let maybe_col_idx = choose_column(m);
@@ -312,23 +315,19 @@ fn search(m: &mut Matrix, solution: &mut Vec<Index>) -> () {
 
     //println!("Matrix:\n{}", m);
 
-    for row_idx in m.down_from(col_idx) {
-        if row_idx == col_idx { continue; }
-
+    foreachlink!(m; Skip Down; row_idx = col_idx; {
         solution.push(row_idx);
-        for idx in m.right_from(row_idx) {
-            if idx == row_idx { continue; }
+        foreachlink!(m; Skip Right; idx = row_idx; {
             cover_column(m, m.nodes[idx as usize].column);
-        }
+        });
 
         search(m, solution);
 
-        for idx in m.right_from(row_idx) {
-            if idx == row_idx { continue; }
+        foreachlink!(m; Skip Right; idx = row_idx; {
             uncover_column(m, m.nodes[idx as usize].column);
-        }
+        });
         solution.pop();
-    }
+    });
 
     uncover_column(m, col_idx);
 }
@@ -371,15 +370,6 @@ fn make_queens_puzzle(size: usize) -> Matrix {
     m
 }
 
-fn blah<'a>(num: usize) -> MatrixIterator<'a> {
-    let mut m = Matrix::new();
-    for i in 0..num {
-        m.add_column(format!("C{}", i), true);
-    }
-    let mi = m.right_from(0);
-    mi
-}
-
 pub fn main() {
     let mut m = make_queens_puzzle(8);
 
@@ -389,14 +379,4 @@ pub fn main() {
     search(&mut m, &mut solution);
 
     println!("Found {} solutions", m.num_solutions);
-
-    let mi1 = blah(3);
-    let mi2 = blah(2);
-    for x in mi1 {
-        println!("{}", x);
-    }
-    for x in mi2 {
-        println!("{}", x);
-    }
-    println!("bye");
 }
