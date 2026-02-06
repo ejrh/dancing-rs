@@ -1,4 +1,5 @@
 use std::fmt;
+use std::time::Instant;
 
 type Index = u16;
 
@@ -373,10 +374,14 @@ fn make_queens_puzzle(size: usize) -> Matrix {
 pub fn main() {
     let mut m = make_queens_puzzle(8);
 
-    println!("Matrix:\n{}", m);
+    //println!("Matrix:\n{}", m);
+    println!("Matrix size: headers {}, nodes {}", m.headers.len(), m.nodes.len());
 
+    let start_time = Instant::now();
     let mut solution = vec![];
     search(&mut m, &mut solution);
+    let stop_time = Instant::now();
+    println!("Search took {:?}", stop_time - start_time);
 
     println!("Found {} solutions", m.num_solutions);
 }
