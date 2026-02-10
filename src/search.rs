@@ -1,4 +1,4 @@
-use crate::{foreachlink, Index, Matrix};
+use crate::{foreachlink, Index, Instrument, Matrix};
 
 fn choose_column(m: &Matrix) -> Option<Index> {
     let first_col_idx = m.nodes[0].right;
@@ -40,10 +40,14 @@ fn uncover_column(m: &mut Matrix, col_idx: Index) {
 }
 
 fn search_recursively(m: &mut Matrix, solution_buffer: &mut Vec<Index>,
-                      solution_callback: &mut impl FnMut(&[Index], &Matrix)) {
+                      solution_callback: &mut impl FnMut(&[Index], &Matrix),
+                      instrumenter: &mut impl Instrument) {
+    instrumenter.enter_search();
+
     let maybe_col_idx = choose_column(m);
     if maybe_col_idx.is_none() {
         solution_callback(solution_buffer, m);
+        instrumenter.count_solution();
         return;
     }
     let col_idx = maybe_col_idx.unwrap();
@@ -56,7 +60,7 @@ fn search_recursively(m: &mut Matrix, solution_buffer: &mut Vec<Index>,
             cover_column(m, m.nodes[idx as usize].column);
         });
 
-        search_recursively(m, solution_buffer, solution_callback);
+        search_recursively(m, solution_buffer, solution_callback, instrumenter);
 
         foreachlink!(m; Skip Right; idx = row_idx; {
             uncover_column(m, m.nodes[idx as usize].column);
@@ -65,9 +69,14 @@ fn search_recursively(m: &mut Matrix, solution_buffer: &mut Vec<Index>,
     });
 
     uncover_column(m, col_idx);
+
+    instrumenter.exit_search();
 }
 
-pub fn search(m: &mut Matrix, solution_callback: &mut impl FnMut(&[Index], &Matrix)) {
+pub fn search(m: &mut Matrix,
+              solution_callback: &mut impl FnMut(&[Index], &Matrix),
+              instrumenter: &mut impl Instrument,
+) {
     let mut solution_buffer = vec![];
-    search_recursively(m, &mut solution_buffer, solution_callback);
+    search_recursively(m, &mut solution_buffer, solution_callback, instrumenter);
 }

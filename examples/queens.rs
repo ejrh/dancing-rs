@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use dancing_rust::{Index, Matrix, search};
+use dancing_rust::{Index, Instrumenter, Matrix, search};
 
 fn make_puzzle(size: usize) -> Matrix {
     let mut m = Matrix::new();
@@ -50,9 +50,12 @@ pub fn main() {
         println!("Solution rows: {:?}", rows);
         num_solutions += 1;
     };
-    search(&mut m, &mut solution_callback);
+    let mut instrumenter = Instrumenter::default();
+    search(&mut m, &mut solution_callback, &mut instrumenter);
     let stop_time = Instant::now();
     println!("Search took {:?}", stop_time - start_time);
+
+    print!("{}", instrumenter);
 
     println!("Found {} solutions", num_solutions);
 }
