@@ -19,7 +19,6 @@ pub struct Node {
 pub struct Matrix {
     pub headers: Vec::<Header>,
     pub nodes: Vec::<Node>,
-    pub num_solutions: usize
 }
 
 #[macro_export]
@@ -114,7 +113,6 @@ impl Matrix {
             nodes: vec![
                 Node { up: 0, down: 0, left: 0, right: 0, column: 0 }
             ],
-            num_solutions: 0,
         }
     }
 

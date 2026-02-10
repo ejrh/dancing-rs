@@ -39,11 +39,11 @@ fn uncover_column(m: &mut Matrix, col_idx: Index) {
     m.restore_horizontally(col_idx);
 }
 
-pub fn search(m: &mut Matrix, solution: &mut Vec<Index>) {
+fn search_recursively(m: &mut Matrix, solution_buffer: &mut Vec<Index>,
+                      solution_callback: &mut impl FnMut(&[Index], &Matrix)) {
     let maybe_col_idx = choose_column(m);
     if maybe_col_idx.is_none() {
-        //println!("Found solution: {:?}", solution);
-        m.num_solutions += 1;
+        solution_callback(solution_buffer, m);
         return;
     }
     let col_idx = maybe_col_idx.unwrap();
@@ -51,18 +51,23 @@ pub fn search(m: &mut Matrix, solution: &mut Vec<Index>) {
     cover_column(m, col_idx);
 
     foreachlink!(m; Skip Down; row_idx = col_idx; {
-        solution.push(row_idx);
+        solution_buffer.push(row_idx);
         foreachlink!(m; Skip Right; idx = row_idx; {
             cover_column(m, m.nodes[idx as usize].column);
         });
 
-        search(m, solution);
+        search_recursively(m, solution_buffer, solution_callback);
 
         foreachlink!(m; Skip Right; idx = row_idx; {
             uncover_column(m, m.nodes[idx as usize].column);
         });
-        solution.pop();
+        solution_buffer.pop();
     });
 
     uncover_column(m, col_idx);
+}
+
+pub fn search(m: &mut Matrix, solution_callback: &mut impl FnMut(&[Index], &Matrix)) {
+    let mut solution_buffer = vec![];
+    search_recursively(m, &mut solution_buffer, solution_callback);
 }
