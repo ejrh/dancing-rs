@@ -1,5 +1,7 @@
+use std::fmt::{Display, Formatter};
 use std::str::FromStr;
 use std::time::Instant;
+
 use dancing_rust::{Matrix, search, Index, Instrumenter};
 
 /* From Knuth TAOCP vol 4b, p 180 (7.2.2.1, problem 430) */
@@ -42,7 +44,7 @@ fn make_kakuro_puzzle(kakuro: &Kakuro) -> Matrix {
 
     for (r, row) in cell_headers.iter_mut().enumerate() {
         for (c, cell_header) in row.iter_mut().enumerate() {
-            let (a_block, d_block) = kakuro.cells[r][c];
+            let (a_block, d_block) = kakuro.cell_blocks[r][c];
             if a_block.is_none() && d_block.is_none() {
                 continue;
             }
@@ -71,8 +73,8 @@ fn make_kakuro_puzzle(kakuro: &Kakuro) -> Matrix {
     m
 }
 
-fn make_cells((r, c): (usize, usize), blocks: &[Block]) -> Vec<Vec<(Option<usize>, Option<usize>)>> {
-    let mut cells = vec![vec![(None, None); c]; r];
+fn make_cell_blocks((r, c): (usize, usize), blocks: &[Block]) -> Vec<Vec<(Option<usize>, Option<usize>)>> {
+    let mut cell_blocks = vec![vec![(None, None); c]; r];
 
     for (bn, b) in blocks.iter().enumerate() {
         match b.dir {
@@ -80,20 +82,20 @@ fn make_cells((r, c): (usize, usize), blocks: &[Block]) -> Vec<Vec<(Option<usize
                 for i in 0..b.count {
                     let r = b.pos.0;
                     let c = b.pos.1 + i;
-                    cells[r][c].0 = Some(bn);
+                    cell_blocks[r][c].0 = Some(bn);
                 }
             }
             BlockDir::Down => {
                 for i in 0..b.count {
                     let r = b.pos.0 + i;
                     let c = b.pos.1;
-                    cells[r][c].1 = Some(bn);
+                    cell_blocks[r][c].1 = Some(bn);
                 }
             }
         }
     }
 
-    cells
+    cell_blocks
 }
 
 fn parse_kakuro(text: &str) -> Kakuro {
@@ -137,6 +139,7 @@ fn parse_kakuro(text: &str) -> Kakuro {
         }
     }
 
+    let mut cells = Vec::new();
     let mut blocks = BlockConstruction::new();
 
     let mut r = 0;
@@ -147,6 +150,7 @@ fn parse_kakuro(text: &str) -> Kakuro {
         }
 
         let mut c = 0;
+        cells.push(Vec::new());
 
         for part in line.split(',') {
             let Ok(cell) = part.trim().try_into()
@@ -160,7 +164,7 @@ fn parse_kakuro(text: &str) -> Kakuro {
                 blocks.stop_blocks((r, c));
             }
             match cell {
-                Cell::Empty => {},
+                Cell::Empty | Cell::Known(_) => {},
                 Cell::Filled => {},
                 Cell::Clue(across, down) => {
                     if across > 0 {
@@ -171,6 +175,7 @@ fn parse_kakuro(text: &str) -> Kakuro {
                     }
                 },
             }
+            cells[r].push(cell);
             c += 1;
             max_c = max_c.max(c);
         }
@@ -183,13 +188,14 @@ fn parse_kakuro(text: &str) -> Kakuro {
     for b in blocks.iter_mut() {
         b.partitions = pt.partitions_for(b.sum, b.count);
     }
-    let cells = make_cells(size, &blocks);
-    Kakuro { size, cells, blocks }
+    let cell_blocks = make_cell_blocks(size, &blocks);
+    Kakuro { size, cells, blocks, cell_blocks }
 }
 
 #[derive(Debug, PartialEq)]
 enum Cell {
     Empty,
+    Known(usize),
     Filled,
     Clue(usize, usize),
 }
@@ -219,6 +225,19 @@ impl TryFrom<&str> for Cell {
     }
 }
 
+impl Display for Cell {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result<(), std::fmt::Error> {
+        match self {
+            Cell::Empty => write!(f, "_")?,
+            Cell::Known(digit) => write!(f, "{}", digit)?,
+            Cell::Filled => write!(f, "X")?,
+            Cell::Clue(0, down) => write!(f, "{}\\", down)?,
+            Cell::Clue(across, 0) => write!(f, "\\{}", across)?,
+            Cell::Clue(across, down) => write!(f, "{}\\{}", across, down)?,
+        }
+        Ok(())
+    }
+}
 
 #[derive(Debug, PartialEq)]
 enum BlockDir {
@@ -237,8 +256,30 @@ struct Block {
 
 struct Kakuro {
     size: (usize, usize),
-    cells: Vec<Vec<(Option<usize>, Option<usize>)>>,
+    cells: Vec<Vec<Cell>>,
     blocks: Vec<Block>,
+    cell_blocks: Vec<Vec<(Option<usize>, Option<usize>)>>,
+}
+
+impl Kakuro {
+    fn set_solution(&mut self, position: (usize, usize), digit: usize) {
+        self.cells[position.0][position.1] = Cell::Known(digit);
+    }
+}
+
+impl Display for Kakuro {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        for row in &self.cells {
+            for (c, cell) in row.iter().enumerate() {
+                write!(f, "{:>5}", cell.to_string())?;
+                if c < self.size.1 - 1 {
+                    write!(f, ",")?;
+                }
+            }
+            writeln!(f)?;
+        }
+        Ok(())
+    }
 }
 
 struct PartitionTable {
@@ -312,14 +353,38 @@ impl PartitionTable {
     }
 }
 
+fn decipher_solution(matrix: &Matrix, solution: &[Index], kakuro: &mut Kakuro) {
+    for row in solution {
+        let mut pos: Option<(usize, usize)> = None;
+        let mut digit: Option<usize> = None;
+        for header in matrix.column_headers(*row) {
+            if header.name.starts_with("X_") {
+                let parts = header.name[2..].split("_").collect::<Vec<_>>();
+                let r = parts[0].parse().unwrap();
+                let c = parts[1].parse().unwrap();
+                pos = Some((r, c));
+            } else if header.name.starts_with("D_") {
+                let parts = header.name[2..].split("_").collect::<Vec<_>>();
+                digit = Some(parts[1].parse().unwrap());
+            }
+        }
+
+        if let (Some(pos), Some(digit)) = (pos, digit) {
+             kakuro.set_solution(pos, digit);
+        }
+    }
+}
+
 fn main() {
-    let k = parse_kakuro(KAKURO_TEXT);
+    let mut k = parse_kakuro(KAKURO_TEXT);
     let mut m = make_kakuro_puzzle(&k);
 
     let start_time = Instant::now();
     let mut num_solutions = 0;
-    let mut solution_callback = |rows: &[Index], _: &Matrix| {
+    let mut solution_callback = |rows: &[Index], m: &Matrix| {
         println!("Solution rows: {:?}", rows);
+        decipher_solution(m, rows, &mut k);
+        println!("Solution:\n{}", k);
         num_solutions += 1;
     };
     let mut instrumenter = Instrumenter::default();
@@ -342,14 +407,18 @@ mod test {
         let kakuro = Kakuro {
             size: (2, 2),
             cells: vec![
-                vec![(Some(0), Some(2)), (Some(0), Some(3))],
-                vec![(Some(1), Some(2)), (Some(1), Some(3))],
+                vec![Cell::Empty, Cell::Empty],
+                vec![Cell::Empty, Cell::Empty],
             ],
             blocks: vec![
                 Block { pos: (0, 0), dir: BlockDir::Across, sum: 11, count: 2, partitions: pt.partitions_for(11, 2) },
                 Block { pos: (1, 0), dir: BlockDir::Across, sum: 4, count: 2, partitions: pt.partitions_for(4, 2) },
                 Block { pos: (0, 0), dir: BlockDir::Down, sum: 9, count: 2, partitions: pt.partitions_for(9, 2) },
                 Block { pos: (0, 1), dir: BlockDir::Down, sum: 6, count: 2, partitions: pt.partitions_for(6, 2) },
+            ],
+            cell_blocks: vec![
+                vec![(Some(0), Some(2)), (Some(0), Some(3))],
+                vec![(Some(1), Some(2)), (Some(1), Some(3))],
             ],
         };
         let mut m = make_kakuro_puzzle(&kakuro);
@@ -375,6 +444,11 @@ mod test {
         let pt = PartitionTable::new();
 
         assert_eq!((4, 4), kakuro.size);
+        assert_eq!(vec![Cell::Filled, Cell::Clue(0, 6), Cell::Clue(0, 10), Cell::Filled], kakuro.cells[0]);
+        assert_eq!(vec![Cell::Clue(5, 0), Cell::Empty, Cell::Empty, Cell::Clue(0, 14)], kakuro.cells[1]);
+        assert_eq!(vec![Cell::Clue(19, 0), Cell::Empty, Cell::Empty, Cell::Empty], kakuro.cells[2]);
+        assert_eq!(vec![Cell::Filled, Cell::Clue(6, 0), Cell::Empty, Cell::Empty], kakuro.cells[3]);
+
         assert_eq!(6, kakuro.blocks.len());
         assert!(kakuro.blocks.contains(&Block { pos: (1, 1), dir: BlockDir::Across, sum: 5, count: 2, partitions: pt.partitions_for(5, 2) }));
         assert!(kakuro.blocks.contains(&Block { pos: (2, 1), dir: BlockDir::Across, sum: 19, count: 3, partitions: pt.partitions_for(19, 3) }));

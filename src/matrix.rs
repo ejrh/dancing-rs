@@ -3,7 +3,7 @@ use std::fmt;
 pub type Index = u16;
 
 pub struct Header {
-    pub(crate) name: String,
+    pub name: String,
     pub(crate) primary: bool,
     pub(crate) size: usize,
 }
@@ -218,6 +218,10 @@ impl Matrix {
         if (*col_idx as usize) < 1 { return false; }
         if (*col_idx as usize) > self.headers.len() { return false; }
         true
+    }
+
+    pub fn column_headers(&self, idx: Index) -> impl Iterator<Item=&Header> {
+        self.right_from(idx).map(|idx| &self.headers[self.nodes[idx as usize].column as usize])
     }
 }
 
