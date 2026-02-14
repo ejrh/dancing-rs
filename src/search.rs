@@ -48,6 +48,7 @@ fn search_recursively(m: &mut Matrix, solution_buffer: &mut Vec<Index>,
     if maybe_col_idx.is_none() {
         solution_callback(solution_buffer, m);
         instrumenter.count_solution();
+        instrumenter.exit_search();
         return;
     }
     let col_idx = maybe_col_idx.unwrap();
