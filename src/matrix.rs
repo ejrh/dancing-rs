@@ -39,7 +39,7 @@ impl<T> std::ops::IndexMut<Index> for IndexedVec<T> {
 pub struct Header {
     pub name: String,
     pub(crate) primary: bool,
-    pub(crate) size: usize,
+    pub(crate) size: u32,
 }
 
 pub struct Node {

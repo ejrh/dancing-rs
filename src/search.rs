@@ -1,20 +1,25 @@
 use crate::{foreachlink, Index, Instrument, Matrix};
 
 fn choose_column(m: &Matrix) -> Option<Index> {
-    let first_col_idx = m.nodes[0].right;
-    if first_col_idx == 0 {
-        return None;
-    }
+    let mut best_size = u32::MAX;
+    let mut best_col = None;
 
-    for col_idx in m.right_from(first_col_idx) {
+    for col_idx in m.right_from(m.nodes[0].right) {
         if !m.headers[col_idx].primary {
+            //TODO put all the primary columns at the front and stop when we reach the end of them
             continue;
         }
-        debug_assert!(m.is_header(&col_idx));
-        return Some(col_idx);
+
+        if m.headers[col_idx].size < best_size {
+            best_col = Some(col_idx);
+            best_size = m.headers[col_idx].size;
+            if best_size <= 1 {
+                break;
+            }
+        }
     }
 
-    None
+    best_col
 }
 
 fn cover_column(m: &mut Matrix, col_idx: Index) {
@@ -44,14 +49,13 @@ fn search_recursively(m: &mut Matrix, depth: usize, solution_buffer: &mut [Index
                       instrumenter: &mut impl Instrument) {
     instrumenter.enter_search();
 
-    let maybe_col_idx = choose_column(m);
-    if maybe_col_idx.is_none() {
+    let Some(col_idx) = choose_column(m)
+    else {
         solution_callback(&solution_buffer[..depth], m);
         instrumenter.count_solution();
         instrumenter.exit_search();
         return;
-    }
-    let col_idx = maybe_col_idx.unwrap();
+    };
     //println!("Chose {col_idx} {} with size {}", m.headers[col_idx].name, m.headers[col_idx].size);
 
     cover_column(m, col_idx);
