@@ -6,11 +6,11 @@ fn choose_column(m: &Matrix) -> Option<Index> {
         return None;
     }
 
-    for col_idx in m.right_from(0) {
-        if !m.headers[col_idx as usize].primary {
+    for col_idx in m.right_from(first_col_idx) {
+        if !m.headers[col_idx].primary {
             continue;
         }
-        assert!(m.is_header(&col_idx));
+        debug_assert!(m.is_header(&col_idx));
         return Some(col_idx);
     }
 
@@ -18,22 +18,22 @@ fn choose_column(m: &Matrix) -> Option<Index> {
 }
 
 fn cover_column(m: &mut Matrix, col_idx: Index) {
-    assert!(m.is_header(&col_idx));
+    debug_assert!(m.is_header(&col_idx));
     m.remove_horizontally(col_idx);
     foreachlink!(m; Skip Down; row_idx = col_idx; {
         foreachlink!(m; Skip Right; idx = row_idx; {
             m.remove_vertically(idx);
-            m.headers[m.nodes[idx as usize].column as usize].size -= 1;
+            m.headers[m.nodes[idx].column].size -= 1;
         });
     });
 }
 
 fn uncover_column(m: &mut Matrix, col_idx: Index) {
-    assert!(m.is_header(&col_idx));
+    debug_assert!(m.is_header(&col_idx));
     foreachlink!(m; Skip Up; row_idx = col_idx; {
         foreachlink!(m; Skip Left; idx = row_idx; {
             m.restore_vertically(idx);
-            m.headers[m.nodes[idx as usize].column as usize].size += 1;
+            m.headers[m.nodes[idx].column].size += 1;
         });
     });
     m.restore_horizontally(col_idx);
@@ -52,19 +52,20 @@ fn search_recursively(m: &mut Matrix, solution_buffer: &mut Vec<Index>,
         return;
     }
     let col_idx = maybe_col_idx.unwrap();
+    //println!("Chose {col_idx} {} with size {}", m.headers[col_idx].name, m.headers[col_idx].size);
 
     cover_column(m, col_idx);
 
     foreachlink!(m; Skip Down; row_idx = col_idx; {
         solution_buffer.push(row_idx);
         foreachlink!(m; Skip Right; idx = row_idx; {
-            cover_column(m, m.nodes[idx as usize].column);
+            cover_column(m, m.nodes[idx].column);
         });
 
         search_recursively(m, solution_buffer, solution_callback, instrumenter);
 
         foreachlink!(m; Skip Right; idx = row_idx; {
-            uncover_column(m, m.nodes[idx as usize].column);
+            uncover_column(m, m.nodes[idx].column);
         });
         solution_buffer.pop();
     });
