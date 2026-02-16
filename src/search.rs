@@ -39,14 +39,14 @@ fn uncover_column(m: &mut Matrix, col_idx: Index) {
     m.restore_horizontally(col_idx);
 }
 
-fn search_recursively(m: &mut Matrix, solution_buffer: &mut Vec<Index>,
+fn search_recursively(m: &mut Matrix, depth: usize, solution_buffer: &mut [Index],
                       solution_callback: &mut impl FnMut(&[Index], &Matrix),
                       instrumenter: &mut impl Instrument) {
     instrumenter.enter_search();
 
     let maybe_col_idx = choose_column(m);
     if maybe_col_idx.is_none() {
-        solution_callback(solution_buffer, m);
+        solution_callback(&solution_buffer[..depth], m);
         instrumenter.count_solution();
         instrumenter.exit_search();
         return;
@@ -55,19 +55,21 @@ fn search_recursively(m: &mut Matrix, solution_buffer: &mut Vec<Index>,
     //println!("Chose {col_idx} {} with size {}", m.headers[col_idx].name, m.headers[col_idx].size);
 
     cover_column(m, col_idx);
+    // UNSAFE: caller has provided solution_buffer with space for all possible solutions; we also
+    // know the callee will only set subsequent items, though we sever the borrow for convenience
+    let solution_slot = unsafe { &mut *(solution_buffer.get_unchecked_mut(depth) as *mut _) };
 
     foreachlink!(m; Skip Down; row_idx = col_idx; {
-        solution_buffer.push(row_idx);
+        *solution_slot = row_idx;
         foreachlink!(m; Skip Right; idx = row_idx; {
             cover_column(m, m.nodes[idx].column);
         });
 
-        search_recursively(m, solution_buffer, solution_callback, instrumenter);
+        search_recursively(m, depth + 1, solution_buffer, solution_callback, instrumenter);
 
         foreachlink!(m; Skip Right; idx = row_idx; {
             uncover_column(m, m.nodes[idx].column);
         });
-        solution_buffer.pop();
     });
 
     uncover_column(m, col_idx);
@@ -79,6 +81,6 @@ pub fn search(m: &mut Matrix,
               solution_callback: &mut impl FnMut(&[Index], &Matrix),
               instrumenter: &mut impl Instrument,
 ) {
-    let mut solution_buffer = vec![];
-    search_recursively(m, &mut solution_buffer, solution_callback, instrumenter);
+    let mut solution_buffer = vec![0; m.num_rows];
+    search_recursively(m, 0, &mut solution_buffer, solution_callback, instrumenter);
 }

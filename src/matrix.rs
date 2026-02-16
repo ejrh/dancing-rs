@@ -53,6 +53,7 @@ pub struct Node {
 pub struct Matrix {
     pub headers: IndexedVec<Header>,
     pub nodes: IndexedVec<Node>,
+    pub num_rows: usize,
 }
 
 #[macro_export]
@@ -147,6 +148,7 @@ impl Matrix {
             nodes: vec![
                 Node { up: 0, down: 0, left: 0, right: 0, column: 0 }
             ].into(),
+            num_rows: 0,
         }
     }
 
@@ -217,6 +219,7 @@ impl Matrix {
             }
             last_idx = new_idx;
         }
+        self.num_rows += 1;
         last_idx
     }
 
