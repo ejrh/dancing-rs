@@ -58,6 +58,11 @@ fn search_recursively(m: &mut Matrix, depth: usize, solution_buffer: &mut [Index
     };
     //println!("Chose {col_idx} {} with size {}", m.headers[col_idx].name, m.headers[col_idx].size);
 
+    if m.nodes[col_idx].down == col_idx {
+        instrumenter.exit_search();
+        return;
+    }
+
     cover_column(m, col_idx);
     // UNSAFE: caller has provided solution_buffer with space for all possible solutions; we also
     // know the callee will only set subsequent items, though we sever the borrow for convenience
