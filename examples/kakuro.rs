@@ -12,6 +12,24 @@ const KAKURO_TEXT: &str = r"
       X,\6,  _,  _
 ";
 
+/* From Knuth TAOCP vol 4b, p 181 (7.2.2.1, problem 431) */
+const BIG_KAKURO_TEXT: &str = r"
+      X, 6\,  13\, 19\, 27\,    X,  41\,  18\,   7\,    X,32\,  10\,13\,21\
+    \27,  _,    _,   _,   _,   \8,    _,    _,    _,  \29,  _,    _,  _,  _
+    \11,  _,    _,   _,   _,17\13,    _,    _,    _,26\16,  _,    _,  _,  _
+    \41,  _,    _,   _,   _,    _,    _,    _,15\18,    _,  _,    _,  _,  _
+      X,32\,15\38,   _,   _,    _,    _,    _,    _,    _,  _,  10\,17\,32\
+    \22,  _,    _,   _,   _,    _,    _,10\23,    _,    _,  _,    _,  _,  _
+    \10,  _,    _,  7\,41\7,    _,    _,    _,42\29,    _,  _,    _,  _,  _
+    \18,  _,    _,   _,   _, 14\7,    _,    _,    _,28\28,  _,    _,  _,  _
+    \26,  _,    _,   _,   _,    _,11\14,    _,    _,    _,15\,32\16,  _,  _
+    \23,  _,    _,   _,   _,    _,    _,24\22,    _,    _,  _,    _,  _,  _
+      X,12\,  15\,9\37,   _,    _,    _,    _,    _,    _,  _,    _,13\,16\
+    \24,  _,    _,   _,   _,    _, 6\41,    _,    _,    _,  _,    _,  _,  _
+    \14,  _,    _,   _,   _,  \22,    _,    _,    _,  \14,  _,    _,  _,  _
+    \30,  _,    _,   _,   _,   \9,    _,    _,    _,  \29,  _,    _,  _,  _
+";
+
 fn make_kakuro_puzzle(kakuro: &Kakuro) -> Matrix {
     let mut m = Matrix::new();
 
@@ -376,8 +394,10 @@ fn decipher_solution(matrix: &Matrix, solution: &[Index], kakuro: &mut Kakuro) {
 }
 
 fn main() {
-    let mut k = parse_kakuro(KAKURO_TEXT);
+    let mut k = parse_kakuro(BIG_KAKURO_TEXT);
     let mut m = make_kakuro_puzzle(&k);
+
+    println!("Matrix size: headers {}, nodes {}", m.headers.len(), m.nodes.len());
 
     let start_time = Instant::now();
     let mut num_solutions = 0;
