@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fmt::{Display, Formatter};
 use std::str::FromStr;
 
@@ -61,22 +62,22 @@ pub fn make_kakuro_puzzle(kakuro: &Kakuro) -> Matrix {
 
     for (r, row) in cell_headers.iter_mut().enumerate() {
         for (c, cell_header) in row.iter_mut().enumerate() {
-            let (a_block, d_block) = kakuro.cell_blocks[r][c];
-            if a_block.is_none() && d_block.is_none() {
+            let block_nums = &kakuro.cell_blocks[r][c];
+            if block_nums.is_empty() {
                 continue;
             }
 
             *cell_header = m.add_column(format!("X_{r}_{c}"), true);
 
-            let a_digits = a_block.map(|bn| kakuro.blocks[bn].partitions.iter().fold(0, std::ops::BitOr::bitor)).unwrap_or(PartitionTable::ALL_DIGITS);
-            let d_digits = d_block.map(|bn| kakuro.blocks[bn].partitions.iter().fold(0, std::ops::BitOr::bitor)).unwrap_or(PartitionTable::ALL_DIGITS);
-
-            let common_digits = a_digits & d_digits;
+            let common_digits = block_nums.iter()
+                .map(|bn| kakuro.blocks[*bn].partitions.iter().fold(0, std::ops::BitOr::bitor))
+                .fold(PartitionTable::ALL_DIGITS, std::ops::BitAnd::bitand);
 
             for digit in PartitionTable::digits(common_digits) {
                 let mut headers = vec![*cell_header];
-                if let Some(bn) = a_block { headers.push(digit_headers[bn][digit]); }
-                if let Some(bn) = d_block { headers.push(digit_headers[bn][digit]); }
+                for bn in block_nums {
+                    headers.push(digit_headers[*bn][digit]);
+                }
 
                 rows_to_make.push(headers);
             }
@@ -90,25 +91,12 @@ pub fn make_kakuro_puzzle(kakuro: &Kakuro) -> Matrix {
     m
 }
 
-fn make_cell_blocks((r, c): (usize, usize), blocks: &[Block]) -> Vec<Vec<(Option<usize>, Option<usize>)>> {
-    let mut cell_blocks = vec![vec![(None, None); c]; r];
+fn make_cell_blocks((r, c): (usize, usize), blocks: &[Block]) -> Vec<Vec<HashSet<usize>>> {
+    let mut cell_blocks = vec![vec![HashSet::new(); c]; r];
 
     for (bn, b) in blocks.iter().enumerate() {
-        match b.dir {
-            BlockDir::Across => {
-                for i in 0..b.count {
-                    let r = b.pos.0;
-                    let c = b.pos.1 + i;
-                    cell_blocks[r][c].0 = Some(bn);
-                }
-            }
-            BlockDir::Down => {
-                for i in 0..b.count {
-                    let r = b.pos.0 + i;
-                    let c = b.pos.1;
-                    cell_blocks[r][c].1 = Some(bn);
-                }
-            }
+        for (r, c) in &b.cells {
+            cell_blocks[*r][*c].insert(bn);
         }
     }
 
@@ -117,8 +105,8 @@ fn make_cell_blocks((r, c): (usize, usize), blocks: &[Block]) -> Vec<Vec<(Option
 
 pub fn parse_kakuro(text: &str) -> Kakuro {
     struct BlockConstruction {
-        current: Vec<Block>,
-        complete: Vec<Block>,
+        current: Vec<LinearBlock>,
+        complete: Vec<LinearBlock>,
     }
 
     impl BlockConstruction {
@@ -127,7 +115,7 @@ pub fn parse_kakuro(text: &str) -> Kakuro {
         }
 
         fn start_block(&mut self, sum: usize, pos: (usize, usize), dir: BlockDir) {
-            let b = Block { pos, dir, sum, count: 0, partitions: Vec::new() };
+            let b = LinearBlock { pos, dir, sum, count: 0 };
             self.current.push(b);
         }
 
@@ -150,7 +138,7 @@ pub fn parse_kakuro(text: &str) -> Kakuro {
             }
         }
 
-        fn finish(mut self) -> Vec<Block> {
+        fn finish(mut self) -> Vec<LinearBlock> {
             self.complete.append(&mut self.current);
             self.complete
         }
@@ -199,14 +187,33 @@ pub fn parse_kakuro(text: &str) -> Kakuro {
         r += 1;
     }
 
-    let size = (r, max_c);
-    let mut blocks = blocks.finish();
-    let pt = PartitionTable::new();
-    for b in blocks.iter_mut() {
-        b.partitions = pt.partitions_for(b.sum, b.count);
+    fn convert_to_block(lb: LinearBlock, pt: &PartitionTable) -> Block {
+        let cells = match lb.dir {
+            BlockDir::Across => (0..lb.count).map(|i| (lb.pos.0, lb.pos.1 + i)).collect(),
+            BlockDir::Down => (0..lb.count).map(|i| (lb.pos.0 + i, lb.pos.1)).collect(),
+        };
+
+        Block {
+            cells,
+            partitions: pt.partitions_for(lb.sum, lb.count),
+        }
     }
+
+    let size = (r, max_c);
+    let pt = PartitionTable::new();
+    let blocks = blocks.finish().into_iter().map(
+        |lb| convert_to_block(lb, &pt)
+    ).collect::<Vec<_>>();
     let cell_blocks = make_cell_blocks(size, &blocks);
     Kakuro { size, cells, blocks, cell_blocks }
+}
+
+#[derive(Debug, PartialEq)]
+struct LinearBlock {
+    pos: (usize, usize),
+    dir: BlockDir,
+    sum: usize,
+    count: usize,
 }
 
 #[derive(Debug, PartialEq)]
@@ -264,10 +271,7 @@ enum BlockDir {
 
 #[derive(Debug, PartialEq)]
 struct Block {
-    pos: (usize, usize),
-    dir: BlockDir,
-    sum: usize,
-    count: usize,
+    cells: HashSet<(usize, usize)>,
     partitions: Vec<usize>,
 }
 
@@ -275,7 +279,22 @@ pub struct Kakuro {
     size: (usize, usize),
     cells: Vec<Vec<Cell>>,
     blocks: Vec<Block>,
-    cell_blocks: Vec<Vec<(Option<usize>, Option<usize>)>>,
+    cell_blocks: Vec<Vec<HashSet<usize>>>,
+}
+
+impl Kakuro {
+    pub fn add_block(&mut self, cells: &[(usize, usize)], partitions: &[usize]) {
+        let block_num = self.blocks.len();
+
+        self.blocks.push(Block {
+            cells: cells.iter().cloned().collect(),
+            partitions: partitions.to_owned(),
+        });
+
+        for (r, c) in cells {
+            self.cell_blocks[*r][*c].insert(block_num);
+        }
+    }
 }
 
 impl Kakuro {
@@ -299,7 +318,7 @@ impl Display for Kakuro {
     }
 }
 
-struct PartitionTable {
+pub struct PartitionTable {
     indices: Vec<Vec<usize>>,
     table: Vec<usize>,
 }
@@ -310,7 +329,7 @@ impl PartitionTable {
     const SIZE: usize = 1 << Self::MAX_DIGIT;
     const MAX_VALUE: usize = Self::MAX_DIGIT * (Self::MAX_DIGIT + 1) / 2;
 
-    fn new() -> PartitionTable {
+    pub fn new() -> PartitionTable {
         let mut table = vec![0; Self::SIZE];
         let mut indices = vec![vec![0; Self::MAX_DIGIT + 1]; Self::MAX_VALUE + 1];
 
@@ -323,7 +342,7 @@ impl PartitionTable {
         PartitionTable { indices, table }
     }
 
-    fn partitions_for(&self, sum: usize, count: usize) -> Vec<usize> {
+    pub fn partitions_for(&self, sum: usize, count: usize) -> Vec<usize> {
         let mut partitions = Vec::new();
         let mut index = self.indices[sum][count];
         while index != 0 {
@@ -406,17 +425,24 @@ mod test {
                 vec![Cell::Empty, Cell::Empty],
             ],
             blocks: vec![
-                Block { pos: (0, 0), dir: BlockDir::Across, sum: 11, count: 2, partitions: pt.partitions_for(11, 2) },
-                Block { pos: (1, 0), dir: BlockDir::Across, sum: 4, count: 2, partitions: pt.partitions_for(4, 2) },
-                Block { pos: (0, 0), dir: BlockDir::Down, sum: 9, count: 2, partitions: pt.partitions_for(9, 2) },
-                Block { pos: (0, 1), dir: BlockDir::Down, sum: 6, count: 2, partitions: pt.partitions_for(6, 2) },
+                Block { cells: [(0, 0), (0, 1)].into(), partitions: pt.partitions_for(11, 2) },
+                Block { cells: [(1, 0), (1, 1)].into(), partitions: pt.partitions_for(4, 2) },
+                Block { cells: [(0, 0), (1, 0)].into(), partitions: pt.partitions_for(9, 2) },
+                Block { cells: [(0, 1), (1, 1)].into(), partitions: pt.partitions_for(6, 2) },
             ],
             cell_blocks: vec![
-                vec![(Some(0), Some(2)), (Some(0), Some(3))],
-                vec![(Some(1), Some(2)), (Some(1), Some(3))],
+                vec![[0, 2].into(), [0, 3].into()],
+                vec![[1, 2].into(), [1, 3].into()],
             ],
         };
-        let mut m = make_kakuro_puzzle(&kakuro);
+        let m = make_kakuro_puzzle(&kakuro);
+        let header_names = m.headers.iter().map(|h| format!("{}/{}", h.name, h.size)).collect::<Vec<_>>();
+        assert_eq!(vec!["ROOT/0",
+                        "B_0/4", "D_0_2/5", "D_0_3/4", "D_0_4/5", "D_0_5/5", "D_0_6/4", "D_0_7/4", "D_0_8/4", "D_0_9/3",
+                        "B_1/1", "D_1_1/2", "D_1_3/1",
+                        "B_2/4", "D_2_1/4", "D_2_2/4", "D_2_3/5", "D_2_4/4", "D_2_5/4", "D_2_6/4", "D_2_7/4", "D_2_8/4",
+                        "B_3/2", "D_3_1/2", "D_3_2/2", "D_3_4/2", "D_3_5/2",
+                        "X_0_0/7", "X_0_1/3", "X_1_0/2", "X_1_1/1"], header_names);
     }
 
     #[test]
@@ -445,12 +471,12 @@ mod test {
         assert_eq!(vec![Cell::Filled, Cell::Clue(6, 0), Cell::Empty, Cell::Empty], kakuro.cells[3]);
 
         assert_eq!(6, kakuro.blocks.len());
-        assert!(kakuro.blocks.contains(&Block { pos: (1, 1), dir: BlockDir::Across, sum: 5, count: 2, partitions: pt.partitions_for(5, 2) }));
-        assert!(kakuro.blocks.contains(&Block { pos: (2, 1), dir: BlockDir::Across, sum: 19, count: 3, partitions: pt.partitions_for(19, 3) }));
-        assert!(kakuro.blocks.contains(&Block { pos: (3, 2), dir: BlockDir::Across, sum: 6, count: 2, partitions: pt.partitions_for(6, 2) }));
-        assert!(kakuro.blocks.contains(&Block { pos: (1, 1), dir: BlockDir::Down, sum: 6, count: 2, partitions: pt.partitions_for(6, 2) }));
-        assert!(kakuro.blocks.contains(&Block { pos: (1, 2), dir: BlockDir::Down, sum: 10, count: 3, partitions: pt.partitions_for(10, 3) }));
-        assert!(kakuro.blocks.contains(&Block { pos: (2, 3), dir: BlockDir::Down, sum: 14, count: 2, partitions: pt.partitions_for(14, 2) }));
+        assert!(kakuro.blocks.contains(&Block { cells: [(1, 1), (1, 2)].into(), partitions: pt.partitions_for(5, 2) }));
+        assert!(kakuro.blocks.contains(&Block { cells: [(2, 1), (2, 2), (2, 3)].into(), partitions: pt.partitions_for(19, 3) }));
+        assert!(kakuro.blocks.contains(&Block { cells: [(3, 2), (3, 3)].into(), partitions: pt.partitions_for(6, 2) }));
+        assert!(kakuro.blocks.contains(&Block { cells: [(1, 1), (2, 1)].into(), partitions: pt.partitions_for(6, 2) }));
+        assert!(kakuro.blocks.contains(&Block { cells: [(1, 2), (2, 2), (3, 2)].into(), partitions: pt.partitions_for(10, 3) }));
+        assert!(kakuro.blocks.contains(&Block { cells: [(2, 3), (3, 3)].into(), partitions: pt.partitions_for(14, 2) }));
     }
 
     #[test]

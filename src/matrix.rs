@@ -2,9 +2,14 @@ use std::fmt;
 
 pub type Index = u16;
 
+#[derive(Debug)]
 pub struct IndexedVec<T>(Vec<T>);
 
 impl<T> IndexedVec<T> {
+    pub fn iter(&self) -> impl Iterator<Item = &T> {
+        self.0.iter()
+    }
+
     pub fn len(&self) -> usize {
         self.0.len()
     }
@@ -36,6 +41,16 @@ impl<T> std::ops::IndexMut<Index> for IndexedVec<T> {
     }
 }
 
+impl<T> IntoIterator for IndexedVec<T> {
+    type Item = <Vec<T> as IntoIterator>::Item;
+    type IntoIter = <Vec<T> as IntoIterator>::IntoIter;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.into_iter()
+    }
+}
+
+#[derive(Debug)]
 pub struct Header {
     pub name: String,
     pub(crate) primary: bool,
