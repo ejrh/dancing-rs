@@ -257,7 +257,7 @@ impl Display for Cell {
             Cell::Filled => write!(f, "X")?,
             Cell::Clue(0, down) => write!(f, "{}\\", down)?,
             Cell::Clue(across, 0) => write!(f, "\\{}", across)?,
-            Cell::Clue(across, down) => write!(f, "{}\\{}", across, down)?,
+            Cell::Clue(across, down) => write!(f, "{}\\{}", down, across)?,
         }
         Ok(())
     }
