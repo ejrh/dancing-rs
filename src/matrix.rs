@@ -308,10 +308,10 @@ impl fmt::Display for Matrix {
                     let ncol = cols[n.column];
                     while current_col < ncol {
                         write!(f, " {:<7}", " ")?;
-                        current_col += current_col;
+                        current_col += 1;
                     }
                     write!(f, " {:<7}", idx)?;
-                    current_col += current_col;
+                    current_col += 1;
                 }
                 writeln!(f)?;
             }
