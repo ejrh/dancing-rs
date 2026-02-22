@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fmt;
 
 pub type Index = u16;
@@ -148,6 +149,54 @@ impl Iterator for MatrixIterator<'_> {
     }
 }
 
+struct AllRowsIterator<'a> {
+    matrix: &'a Matrix,
+    column_iterator: MatrixIterator<'a>,
+    row_iterator: MatrixIterator<'a>,
+    current_col: Index,
+    columns_done: HashSet<Index>,
+}
+
+impl<'a> AllRowsIterator<'a> {
+    fn new(matrix: &'a Matrix) -> Self {
+        let mut row_iterator = matrix.down_from(0);
+        row_iterator.finished = true;
+        Self {
+            matrix,
+            column_iterator: matrix.right_from(0),
+            row_iterator,
+            current_col: 0,
+            columns_done: HashSet::new(),
+        }
+    }
+}
+
+impl Iterator for AllRowsIterator<'_> {
+    type Item = Index;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if let Some(row) = self.row_iterator.next() {
+                // Check if any node in the row was in an already-done column
+                if self.matrix.right_from(row).any(|node| self.columns_done.contains(&self.matrix.nodes[node].column)) {
+                    continue;
+                }
+                return Some(row);
+            }
+
+            // The column was exhausted; mark it done and start the next one
+            self.columns_done.insert(self.current_col);
+
+            let Some(col) = self.column_iterator.next()
+            else { return None; };
+
+            self.current_col = col;
+            self.row_iterator = self.matrix.down_from(col);
+            self.row_iterator.next();
+        }
+    }
+}
+
 impl Default for Matrix {
     fn default() -> Self {
         Self::new()
@@ -275,6 +324,10 @@ impl Matrix {
     pub fn column_headers(&self, idx: Index) -> impl Iterator<Item=&Header> {
         self.right_from(idx).map(|idx| &self.headers[self.nodes[idx].column])
     }
+
+    fn all_rows(&'_ self) -> AllRowsIterator<'_> {
+        AllRowsIterator::new(self)
+    }
 }
 
 impl fmt::Display for Matrix {
@@ -283,40 +336,54 @@ impl fmt::Display for Matrix {
 
         for (col, col_idx) in self.right_from(0).enumerate() {
             let h = &self.headers[col_idx];
-            if !h.primary {
-                write!(f, "?")?;
+            let n = if !h.primary {
+                format!("?{}", h.name)
             } else {
-                write!(f, " ")?;
-            }
-            write!(f, "{:<7}", h.name)?;
+                h.name.clone()
+            };
+            write!(f, "{:>8}", n)?;
             cols[col_idx] = col;
         }
         writeln!(f)?;
 
-        for col_idx in self.right_from(0) {
-            for row_idx in self.down_from(col_idx).skip(1) {
-                if row_idx == col_idx { continue; } // skip the header row
+        for row_idx in self.all_rows() {
+            let mut current_col = 0;
 
-                let mut current_col = 0;
-
-                let ncol1 = cols[self.nodes[row_idx].column];
-                let ncol0 = cols[self.nodes[self.nodes[row_idx].left].column];
-                if ncol0 < ncol1 { continue; } // start of row is to the left, so already done this one
-
-                for idx in self.right_from(row_idx) {
-                    let n = &self.nodes[idx];
-                    let ncol = cols[n.column];
-                    while current_col < ncol {
-                        write!(f, " {:<7}", " ")?;
-                        current_col += 1;
-                    }
-                    write!(f, " {:<7}", idx)?;
+            for idx in self.right_from(row_idx) {
+                let n = &self.nodes[idx];
+                let ncol = cols[n.column];
+                while current_col < ncol {
+                    write!(f, "{:>8}", " ")?;
                     current_col += 1;
                 }
-                writeln!(f)?;
+                write!(f, "{:>8}", idx)?;
+                current_col += 1;
             }
+            writeln!(f)?;
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn test_matrix_display() {
+        let mut m = Matrix::new();
+        let a = m.add_column("A".to_owned(), true);
+        let b = m.add_column("B".to_owned(), false);
+        m.add_row(&[a]);
+        m.add_row(&[a, b]);
+        m.add_row(&[b]);
+
+        let text = format!("{}", m);
+        println!("{}", text);
+        assert_eq!("   ?ROOT       A      ?B
+               3
+               4       5
+                       6\n", text);
     }
 }
