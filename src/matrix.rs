@@ -56,6 +56,7 @@ pub struct Header {
     pub name: String,
     pub(crate) primary: bool,
     pub(crate) size: u32,
+    pub(crate) covered: bool,
 }
 
 pub struct Node {
@@ -206,7 +207,7 @@ impl Matrix {
     pub fn new() -> Self {
         Matrix {
             headers: vec![
-                Header { name: String::from("ROOT"), primary: false, size: 0 }
+                Header { name: String::from("ROOT"), primary: false, size: 0, covered: false }
             ].into(),
             nodes: vec![
                 Node { up: 0, down: 0, left: 0, right: 0, column: 0 }
@@ -265,7 +266,7 @@ impl Matrix {
         assert_eq!(self.nodes.len(), self.headers.len());
         let idx = self.create_node();
         self.insert_before(idx, 0);
-        self.headers.push(Header { name, primary, size: 0 });
+        self.headers.push(Header { name, primary, size: 0, covered: false });
         idx
     }
 

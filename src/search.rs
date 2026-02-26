@@ -24,7 +24,9 @@ fn choose_column(m: &Matrix) -> Option<Index> {
 
 fn cover_column(m: &mut Matrix, col_idx: Index) {
     debug_assert!(m.is_header(&col_idx));
+    debug_assert!(!m.headers[col_idx].covered);
     m.remove_horizontally(col_idx);
+    m.headers[col_idx].covered = true;
     foreachlink!(m; Skip Down; row_idx = col_idx; {
         foreachlink!(m; Skip Right; idx = row_idx; {
             m.remove_vertically(idx);
@@ -35,6 +37,7 @@ fn cover_column(m: &mut Matrix, col_idx: Index) {
 
 pub(crate) fn uncover_column(m: &mut Matrix, col_idx: Index) {
     debug_assert!(m.is_header(&col_idx));
+    debug_assert!(m.headers[col_idx].covered);
     foreachlink!(m; Skip Up; row_idx = col_idx; {
         foreachlink!(m; Skip Left; idx = row_idx; {
             m.restore_vertically(idx);
@@ -42,6 +45,7 @@ pub(crate) fn uncover_column(m: &mut Matrix, col_idx: Index) {
         });
     });
     m.restore_horizontally(col_idx);
+    m.headers[col_idx].covered = false;
 }
 
 fn search_recursively(m: &mut Matrix, depth: usize, solution_buffer: &mut [Index],
@@ -76,7 +80,7 @@ fn search_recursively(m: &mut Matrix, depth: usize, solution_buffer: &mut [Index
 
         search_recursively(m, depth + 1, solution_buffer, solution_callback, instrumenter);
 
-        foreachlink!(m; Skip Right; idx = row_idx; {
+        foreachlink!(m; Skip Left; idx = row_idx; {
             uncover_column(m, m.nodes[idx].column);
         });
     });

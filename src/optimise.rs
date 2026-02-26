@@ -6,7 +6,9 @@ use crate::search::uncover_column;
 fn cover_column_and_check_forcing(m: &mut Matrix, col_idx: Index) -> Option<Index> {
     let mut forced_by = None;
     debug_assert!(m.is_header(&col_idx));
+    debug_assert!(!m.headers[col_idx].covered);
     m.remove_horizontally(col_idx);
+    m.headers[col_idx].covered = true;
     foreachlink!(m; Skip Down; row_idx = col_idx; {
         foreachlink!(m; Skip Right; idx = row_idx; {
             m.remove_vertically(idx);
