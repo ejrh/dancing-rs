@@ -33,7 +33,7 @@ fn cover_column(m: &mut Matrix, col_idx: Index) {
     });
 }
 
-fn uncover_column(m: &mut Matrix, col_idx: Index) {
+pub(crate) fn uncover_column(m: &mut Matrix, col_idx: Index) {
     debug_assert!(m.is_header(&col_idx));
     foreachlink!(m; Skip Up; row_idx = col_idx; {
         foreachlink!(m; Skip Left; idx = row_idx; {

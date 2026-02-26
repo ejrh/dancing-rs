@@ -1,12 +1,14 @@
 use std::time::Instant;
 
-use dancing_rust::{Matrix, search, Index, Instrumenter};
+use dancing_rust::{Matrix, search, Index, Instrumenter, compress, optimise};
 use dancing_rust::puzzles::kakuro::*;
 
 fn main() {
-    let mut k = parse_kakuro(BIG_KAKURO_TEXT);
+    let k = parse_kakuro(BIG_KAKURO_TEXT);
     let mut m = make_kakuro_puzzle(&k);
 
+    optimise(&mut m);
+    compress(&mut m);
     println!("Matrix size: headers {}, nodes {}", m.headers.len(), m.nodes.len());
 
     let start_time = Instant::now();

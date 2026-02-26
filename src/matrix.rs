@@ -4,7 +4,7 @@ use std::fmt;
 pub type Index = u16;
 
 #[derive(Debug)]
-pub struct IndexedVec<T>(Vec<T>);
+pub struct IndexedVec<T>(pub(crate) Vec<T>);
 
 impl<T> IndexedVec<T> {
     pub fn iter(&self) -> impl Iterator<Item = &T> {
@@ -149,7 +149,7 @@ impl Iterator for MatrixIterator<'_> {
     }
 }
 
-struct AllRowsIterator<'a> {
+pub struct AllRowsIterator<'a> {
     matrix: &'a Matrix,
     column_iterator: MatrixIterator<'a>,
     row_iterator: MatrixIterator<'a>,
@@ -187,8 +187,7 @@ impl Iterator for AllRowsIterator<'_> {
             // The column was exhausted; mark it done and start the next one
             self.columns_done.insert(self.current_col);
 
-            let Some(col) = self.column_iterator.next()
-            else { return None; };
+            let col = self.column_iterator.next()?;
 
             self.current_col = col;
             self.row_iterator = self.matrix.down_from(col);
@@ -325,7 +324,7 @@ impl Matrix {
         self.right_from(idx).map(|idx| &self.headers[self.nodes[idx].column])
     }
 
-    fn all_rows(&'_ self) -> AllRowsIterator<'_> {
+    pub fn all_rows(&'_ self) -> AllRowsIterator<'_> {
         AllRowsIterator::new(self)
     }
 }
