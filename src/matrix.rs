@@ -270,7 +270,8 @@ impl Matrix {
         idx
     }
 
-    pub fn add_row(&mut self, cols: &[Index]) -> Index {
+    pub fn add_row(&mut self, cols: &[Index]) -> Option<Index> {
+        let mut left_most: Option<(Index, Index)> = None;
         let mut last_idx = 0;
         for col_idx in cols {
             assert!(self.is_header(col_idx));
@@ -282,9 +283,15 @@ impl Matrix {
                 self.insert_after(new_idx, last_idx);
             }
             last_idx = new_idx;
+
+            // Keep track of the canonical row id (i.e. that of the node in the left-most column
+            // included in the row, regardless of column order)
+            if left_most.is_none() || *col_idx < left_most.unwrap().0 {
+                left_most = Some((*col_idx, new_idx));
+            }
         }
         self.num_rows += 1;
-        last_idx
+        left_most.map(|lm| lm.1)
     }
 
     pub(crate) fn remove_horizontally(&mut self, idx: Index) {
@@ -327,6 +334,11 @@ impl Matrix {
 
     pub fn all_rows(&'_ self) -> AllRowsIterator<'_> {
         AllRowsIterator::new(self)
+    }
+
+    pub fn canonical_row(&self, idx: Index) -> Index {
+        let canonical_row_idx = self.right_from(idx).min().unwrap_or(idx);
+        canonical_row_idx
     }
 }
 
@@ -385,5 +397,31 @@ mod test {
                3
                4       5
                        6\n", text);
+    }
+
+    #[test]
+    fn test_all_rows() {
+        const NUM_COLS: usize = 4;
+        const NUM_ROWS: usize = 1 << NUM_COLS;
+        let mut m = Matrix::new();
+        let col_idxs = (0..NUM_COLS)
+            .map(|i| m.add_column(format!("C_{i}"), true))
+            .collect::<Vec<_>>();
+
+        let row_idxs = (0..NUM_ROWS)
+            .filter_map(|i| {
+                let mut cols = Vec::new();
+                for j in col_idxs.iter().enumerate() {
+                    if i & (1 << j.0) != 0 {
+                        cols.push(*j.1);
+                    }
+                }
+                m.add_row(&cols)
+            })
+            .collect::<HashSet<_>>();
+
+        let all_rows = m.all_rows().collect::<HashSet<_>>();
+
+        assert_eq!(row_idxs, all_rows);
     }
 }

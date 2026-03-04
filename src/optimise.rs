@@ -33,17 +33,26 @@ fn shorten_rows(m: &mut Matrix, col_idx: Index, forced_by: Index) {
         } else {
             foreachlink!(m; Skip Right; idx = row_idx; {
                 m.remove_vertically(idx);
+                m.headers[m.nodes[idx].column].size -= 1;
             });
         }
     });
 }
 
 pub fn optimise(m: &mut Matrix) {
+    let known_rows = m.all_rows().collect::<HashSet<_>>();
+    let known_rows = known_rows.iter().map(|&idx| m.right_from(idx).min().unwrap_or(idx)).collect::<HashSet<_>>();
+    for kr in &known_rows {
+        if m.canonical_row(*kr) != *kr {
+            panic!("argh");
+        }
+    }
+
     let mut blocking_rows = HashSet::new();
     foreachlink!(m; Skip Right; col_idx = 0; {
         // Check whether this column is *forced* by some other primary column
         if let Some(forced_by) = cover_column_and_check_forcing(m, col_idx) {
-            println!("{} \"{}\", forced by {} \"{}\"", col_idx, m.headers[col_idx].name, forced_by, m.headers[forced_by].name);
+            // println!("{} \"{}\", forced by {} \"{}\"", col_idx, m.headers[col_idx].name, forced_by, m.headers[forced_by].name);
             uncover_column(m, col_idx);
             shorten_rows(m, col_idx, forced_by);
             m.remove_horizontally(col_idx);
@@ -51,30 +60,46 @@ pub fn optimise(m: &mut Matrix) {
         }
 
         // Check for rows that *block* other columns
-        foreachlink!(m; Skip Down; row_idx = col_idx; {
-            let left = m.nodes[row_idx].left;
-            if m.nodes[left].column < col_idx {
-                continue;
-            }
-
-            foreachlink!(m; Skip Right; idx = row_idx; {
-                if let Some(blocked) = cover_column_and_check_forcing(m, m.nodes[idx].column) {
-                    println!("Row {row_idx} blocks column {blocked}");
-                    blocking_rows.insert(row_idx);
+        // Note: I wrote this logic myself instead of using Knuth's, and would not be surprised
+        // if if needed further work
+        if m.headers[col_idx].primary {
+            foreachlink!(m; Skip Down; row_idx = col_idx; {
+                if m.canonical_row(row_idx) != row_idx {
+                    continue;
                 }
+                let row_columns = m.right_from(row_idx).map(|idx| m.nodes[idx].column).collect::<HashSet<_>>();
 
-                uncover_column(m, m.nodes[idx].column);
+                foreachlink!(m; Skip Right; idx = row_idx; {
+                    if let Some(blocked) = cover_column_and_check_forcing(m, m.nodes[idx].column) {
+                        if !row_columns.contains(&blocked) {
+                            // println!("Row {} blocks column {blocked} {}", m.canonical_row(row_idx), m.headers[blocked].name);
+                            blocking_rows.insert(m.canonical_row(row_idx));
+                        }
+                    }
+
+                    uncover_column(m, m.nodes[idx].column);
+                });
             });
-        });
+        }
 
         uncover_column(m, col_idx);
     });
 
+    let mut blocking_rows = blocking_rows.into_iter().collect::<Vec<_>>();
+    blocking_rows.sort();
     for row_idx in blocking_rows {
-        foreachlink!(m; Skip Right; idx = row_idx; {
+        // println!("Removing row {}", row_idx);
+        foreachlink!(m; All Right; idx = row_idx; {
             m.remove_vertically(idx);
             m.headers[m.nodes[idx].column].size -= 1;
         });
+    }
+
+    if cfg!(debug_assertions) {
+        for col_idx in m.right_from(0) {
+            assert!(!m.headers[col_idx].covered);
+            assert_eq!(m.headers[col_idx].size, m.down_from(col_idx).skip(1).count() as u32);
+        }
     }
 }
 
