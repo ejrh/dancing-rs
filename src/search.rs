@@ -22,15 +22,17 @@ fn choose_column(m: &Matrix) -> Option<Index> {
     best_col
 }
 
-fn cover_column(m: &mut Matrix, col_idx: Index) {
+fn cover_column(m: &mut Matrix, col_idx: Index, instrument: &mut impl Instrument) {
     debug_assert!(m.is_header(&col_idx));
     debug_assert!(!m.headers[col_idx].covered);
     m.remove_horizontally(col_idx);
+    instrument.count_horizontal_mutation();
     m.headers[col_idx].covered = true;
     foreachlink!(m; Skip Down; row_idx = col_idx; {
         foreachlink!(m; Skip Right; idx = row_idx; {
             m.remove_vertically(idx);
             m.headers[m.nodes[idx].column].size -= 1;
+            instrument.count_vertical_mutation();
         });
     });
 }
@@ -51,7 +53,7 @@ pub(crate) fn uncover_column(m: &mut Matrix, col_idx: Index) {
 fn search_recursively(m: &mut Matrix, depth: usize, solution_buffer: &mut [Index],
                       solution_callback: &mut impl FnMut(&[Index], &Matrix),
                       instrumenter: &mut impl Instrument) {
-    instrumenter.enter_search();
+    instrumenter.enter_search(depth);
 
     let Some(col_idx) = choose_column(m)
     else {
@@ -67,7 +69,7 @@ fn search_recursively(m: &mut Matrix, depth: usize, solution_buffer: &mut [Index
         return;
     }
 
-    cover_column(m, col_idx);
+    cover_column(m, col_idx, instrumenter);
     // UNSAFE: caller has provided solution_buffer with space for all possible solutions; we also
     // know the callee will only set subsequent items, though we sever the borrow for convenience
     let solution_slot = unsafe { &mut *(solution_buffer.get_unchecked_mut(depth) as *mut _) };
@@ -75,7 +77,7 @@ fn search_recursively(m: &mut Matrix, depth: usize, solution_buffer: &mut [Index
     foreachlink!(m; Skip Down; row_idx = col_idx; {
         *solution_slot = row_idx;
         foreachlink!(m; Skip Right; idx = row_idx; {
-            cover_column(m, m.nodes[idx].column);
+            cover_column(m, m.nodes[idx].column, instrumenter);
         });
 
         search_recursively(m, depth + 1, solution_buffer, solution_callback, instrumenter);
